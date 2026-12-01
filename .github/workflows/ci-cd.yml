@@ -3,6 +3,10 @@ name: ci-cd
 on:
   push:
     branches: [main]
+    # Docs-only pushes (README, screenshots) must not rebuild images or redeploy.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
   pull_request:          # PRs run tests only (build-push and deploy are gated below)
 
 jobs:
