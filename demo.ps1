@@ -20,6 +20,34 @@ function Step($n, $title, $say) {
 }
 function Pause-Demo { if (-not $NoPause) { Read-Host "`n  [Enter for next step]" | Out-Null } }
 
+# ---------------------------------------------------------------- preflight
+# The pipeline path needs the self-hosted runner. If it is offline the deploy job just queues
+# (it once waited 15 minutes), so fail fast here instead.
+if (-not $Quick) {
+  $repo = gh repo view --json nameWithOwner -q .nameWithOwner 2>$null
+  if ($LASTEXITCODE -ne 0 -or -not $repo) {
+    Write-Host "STOP: cannot read the GitHub repo with gh. Run 'gh auth status' and check you are logged in." -ForegroundColor Red
+    exit 1
+  }
+  # No double quotes inside the jq filter: Windows PowerShell 5.1 strips them when calling native programs.
+  $rows = gh api "repos/$repo/actions/runners" --jq '.runners[] | [.name, .status] | @tsv' 2>$null
+  $apiExit = $LASTEXITCODE
+  $online = @($rows | Where-Object { $_ -match "`tonline$" } | ForEach-Object { ($_ -split "`t")[0] })
+  if ($apiExit -ne 0) {
+    Write-Host "STOP: could not query the runners of $repo (gh api failed). Check internet and 'gh auth status'." -ForegroundColor Red
+    exit 1
+  }
+  if ($online.Count -eq 0) {
+    Write-Host "STOP: no self-hosted runner is ONLINE for $repo." -ForegroundColor Red
+    Write-Host "      The deploy job would wait in the queue until a runner appears." -ForegroundColor Red
+    Write-Host "      Start it in a PowerShell window:   cd C:/actions-runner ; ./run.cmd" -ForegroundColor Yellow
+    Write-Host "      (wait for 'Listening for Jobs'), then re-run this script." -ForegroundColor Yellow
+    Write-Host "      No internet or no runner? Use the fallback:   .\demo.ps1 -Quick" -ForegroundColor Yellow
+    exit 1
+  }
+  Write-Host "Preflight OK: runner online ($($online -join ', '))." -ForegroundColor Green
+}
+
 # ---------------------------------------------------------------- 0
 Step 0 "State of the cluster" @(
   "3 tiers, each its own Deployment + Service: frontend (nginx+React), backend (Flask), postgres.",

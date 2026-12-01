@@ -134,6 +134,8 @@ The app served by the frontend Service (URL given by `minikube service frontend 
 - **Why the manifests are pinned to the SHA before `apply`**: otherwise `apply` would first revert the Deployment to `:latest`, then `set image` would roll again (two rollouts).
 - `paths-ignore` for `docs/**` and `**.md`: README or screenshot pushes do not rebuild or redeploy.
 - Requirements at push time: Minikube running, runner window open, internet.
+- After `set image`, the deploy job sets `kubernetes.io/change-cause` on both Deployments to `<version> (<short sha>)` (version read from `backend/app.py`), so `kubectl rollout history` shows a readable label per revision.
+- `demo.ps1` checks at the start that a self-hosted runner is **online** and stops with instructions otherwise (an offline runner makes the deploy job queue indefinitely); `-Quick` skips that check.
 
 First successful run (commit `442d652`): `test`, `build-push` and `deploy` all green.
 

@@ -104,6 +104,18 @@ jobs:
           kubectl set image deployment/frontend frontend="$env:DH_USER/lab5-frontend:$env:SHA"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Label the revisions (rollout history)
+        shell: powershell
+        run: |
+          # kubernetes.io/change-cause is what `kubectl rollout history` shows in the CHANGE-CAUSE column.
+          $m = Select-String -Path backend/app.py -Pattern 'APP_VERSION", "(v[0-9]+)"'
+          $version = $m.Matches[0].Groups[1].Value
+          $cause = "$version ($env:SHA)"
+          kubectl annotate deployment/backend  kubernetes.io/change-cause="$cause" --overwrite
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          kubectl annotate deployment/frontend kubernetes.io/change-cause="$cause" --overwrite
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Wait for rollouts
         shell: powershell
         run: |
