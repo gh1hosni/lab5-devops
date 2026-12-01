@@ -11,6 +11,7 @@ on:
 
 jobs:
   test:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +41,7 @@ jobs:
   build-push:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.vars.outputs.sha }}
@@ -73,6 +75,7 @@ jobs:
     needs: build-push
     # Never on pull requests: a PR must not be able to run code on the self-hosted machine.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
     runs-on: self-hosted
     env:
       SHA: ${{ needs.build-push.outputs.sha }}
