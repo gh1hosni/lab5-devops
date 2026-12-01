@@ -61,3 +61,9 @@ Why self-hosted: GitHub's runners cannot reach a Minikube cluster on a laptop; t
 Why the deploy is blocked on PRs: a self-hosted runner executes code on your machine, so only trusted pushes to `main` may use it.
 Requirements: Minikube must be running when you push; the Docker Hub repos must be public (or add an imagePullSecret).
 Screenshot placeholders: Actions run (3 green jobs), Docker Hub tags, `kubectl get pods` with new SHA.
+
+### Zero-downtime shutdown (preStop)
+When a pod is deleted (rolling update, scale-down, rollback) Kubernetes sends SIGTERM and removes the pod from the Service endpoints
+*at the same time*; the removal takes a moment to reach kube-proxy/nginx. Without a pause, a few requests hit a pod that already stopped
+listening. `lifecycle.preStop: sleep 5` keeps the pod serving during that window, then SIGTERM is delivered (grace period 30s).
+Measured with the demo's 0.5s `/api/health` loop: errors appeared during rollback/scale-down before this was added.

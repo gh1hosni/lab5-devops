@@ -13,6 +13,7 @@ spec:
     metadata:
       labels: { app: frontend }
     spec:
+      terminationGracePeriodSeconds: 30
       containers:
         - name: frontend
           image: hosni01/lab5-frontend:latest
@@ -27,6 +28,9 @@ spec:
             httpGet: { path: /, port: 80 }
             initialDelaySeconds: 5
             periodSeconds: 10
+          lifecycle:
+            preStop:     # keep serving ~5s after SIGTERM so the endpoint removal reaches kube-proxy/nginx first
+              exec: { command: ["sleep", "5"] }
           resources:
             requests: { cpu: 25m, memory: 32Mi }
             limits: { cpu: 200m, memory: 128Mi }

@@ -21,6 +21,7 @@ spec:
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 100m, memory: 64Mi }
+      terminationGracePeriodSeconds: 30
       containers:
         - name: backend
           image: hosni01/lab5-backend:latest
@@ -44,6 +45,9 @@ spec:
             httpGet: { path: /api/live, port: 5000 }
             initialDelaySeconds: 10
             periodSeconds: 10
+          lifecycle:
+            preStop:     # keep serving ~5s after SIGTERM so the endpoint removal reaches kube-proxy/nginx first
+              exec: { command: ["sleep", "5"] }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 300m, memory: 256Mi }
