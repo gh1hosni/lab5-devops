@@ -13,6 +13,14 @@ spec:
     metadata:
       labels: { app: backend }
     spec:
+      initContainers:
+        # Block backend start until Postgres accepts connections (pg_isready ships in the postgres image).
+        - name: wait-for-postgres
+          image: postgres:15
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
       containers:
         - name: backend
           image: hosni01/lab5-backend:latest

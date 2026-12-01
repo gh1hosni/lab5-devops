@@ -23,7 +23,7 @@ def get_conn():
 initialized = False  # True once the tasks table exists
 
 
-def init_db(delay=2):
+def init_db(delay=2, max_delay=15):
     """K8s does not guarantee start order, so retry (forever) until Postgres accepts connections."""
     global initialized
     attempt = 0
@@ -42,6 +42,7 @@ def init_db(delay=2):
         except psycopg.OperationalError as e:
             print(f"DB not ready (attempt {attempt}): {e}", flush=True)
             time.sleep(delay)
+            delay = min(delay * 1.5, max_delay)  # backoff, capped, never gives up
 
 
 def db_ok():

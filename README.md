@@ -44,3 +44,8 @@ minikube service frontend
 Launch order: Kubernetes starts all pods at once. The backend retries the DB connection in a background thread (so it can answer `/api/live` at once and is not killed while waiting), and its readiness
 probe only passes once Postgres answers, so traffic only reaches ready pods.
 Screenshot placeholder: `kubectl get pods`, `kubectl get svc,pvc`, app in browser.
+
+### Startup order: three layers (why)
+1. **initContainer `wait-for-postgres`** (`pg_isready -h postgres`) — backend containers don't start until the DB answers. This is the explicit "launch order" guard.
+2. **DB init retries forever** in a background thread, with backoff (2s → capped at 15s). It never gives up: if it stopped after N tries the pod would stay *live* but never *ready* and nothing would ever restart it. Retrying forever means a DB that comes back late (or after an outage) is always picked up.
+3. **readinessProbe `/api/health`** returns 503 until the init succeeded and the DB answers, so no traffic reaches a pod that can't serve.
