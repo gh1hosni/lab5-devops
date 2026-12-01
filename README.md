@@ -67,3 +67,11 @@ When a pod is deleted (rolling update, scale-down, rollback) Kubernetes sends SI
 *at the same time*; the removal takes a moment to reach kube-proxy/nginx. Without a pause, a few requests hit a pod that already stopped
 listening. `lifecycle.preStop: sleep 5` keeps the pod serving during that window, then SIGTERM is delivered (grace period 30s).
 Measured with the demo's 0.5s `/api/health` loop: errors appeared during rollback/scale-down before this was added.
+
+## Demo (Phase 5)
+`.\demo.ps1` walks through access, scaling, self-healing, rolling update (with a 0.5s `/api/health` loop in a second window),
+`rollout history` / `rollout undo`, then rolls forward so the cluster matches git again.
+- Default: the **real CI/CD path** - bump the version default in `backend/app.py`, commit, push; Actions builds a new SHA-tagged image and the self-hosted runner rolls it out.
+- `-Quick`: fallback without internet (`kubectl set env`, no new image).
+- `-NoPause`: rehearsal mode.
+The backend version comes from the image (`APP_VERSION` default in code), so a new image really is a new version.

@@ -36,7 +36,6 @@ spec:
               valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_USER } }
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: postgres-secret, key: POSTGRES_PASSWORD } }
-            - { name: APP_VERSION, value: v1 }
           readinessProbe:      # DB reachable? if not, pod leaves the Service but is not restarted
             httpGet: { path: /api/health, port: 5000 }
             initialDelaySeconds: 3

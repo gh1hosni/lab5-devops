@@ -2,11 +2,13 @@
   Lab 5 demo - run from the repo root:   .\demo.ps1
   Pauses between steps and prints what to SAY.
     -NoPause       run straight through (rehearsal / testing)
-    -ViaPipeline   do the rolling update by changing the manifest + git push (full CI/CD path)
-                   default is `kubectl set env`, which is instant and safe on stage
-  Needs: Minikube running, app deployed, the self-hosted runner only for -ViaPipeline.
+    -Quick         fallback if there is no internet: change the version with `kubectl set env`
+                   (no new image, no pipeline). Default = full CI/CD path.
+  Default path: bump the version in backend/app.py, commit, push -> GitHub Actions builds a new
+  image tagged with the commit SHA and the self-hosted runner rolls it out.
+  Needs: Minikube running, `run.cmd` of the runner running, internet, gh logged in.
 #>
-param([switch]$NoPause, [switch]$ViaPipeline)
+param([switch]$NoPause, [switch]$Quick)
 $ErrorActionPreference = "Continue"
 
 function Say($t)  { Write-Host "  SAY: $t" -ForegroundColor Yellow }
@@ -65,13 +67,14 @@ Step 4 "Rolling update with zero downtime" @(
 $fe = kubectl get pod -l app=frontend -o jsonpath='{.items[0].metadata.name}'
 $watcher = Join-Path $env:TEMP "lab5-watch.ps1"
 @"
-`$ok=0; `$err=0
+`$ok=0; `$err=0; `$start=`$null
 Write-Host 'Calling /api/health every 0.5s (via nginx -> backend Service). Ctrl+C to stop.' -ForegroundColor Cyan
 while (`$true) {
   `$r = kubectl exec $fe -- wget -q -T 2 -O - http://127.0.0.1/api/health 2>`$null
   if (`$LASTEXITCODE -eq 0 -and `$r) {
     `$v = (`$r | ConvertFrom-Json).version; `$ok++
-    `$c = if (`$v -eq 'v1') {'Yellow'} else {'Green'}
+    if (-not `$start) { `$start = `$v }
+    `$c = if (`$v -eq `$start) {'Yellow'} else {'Green'}
     `$l = ("{0}  version={1}   ok={2} errors={3}" -f (Get-Date -f HH:mm:ss.f), `$v, `$ok, `$err)
     Write-Host `$l -ForegroundColor `$c; Add-Content `$env:TEMP\lab5-watch.log `$l
   } else { `$err++; `$l = ("{0}  ERROR   ok={1} errors={2}" -f (Get-Date -f HH:mm:ss.f), `$ok, `$err); Write-Host `$l -ForegroundColor Red; Add-Content `$env:TEMP\lab5-watch.log `$l }
@@ -81,20 +84,31 @@ while (`$true) {
 Start-Process powershell -ArgumentList "-NoExit","-ExecutionPolicy","Bypass","-File",$watcher
 Start-Sleep 5
 
-if ($ViaPipeline) {
-  Say "Full CI/CD path: edit the manifest, commit, push; GitHub Actions builds, pushes and deploys."
-  (Get-Content k8s\backend-deployment.yaml -Raw) -replace '(name: APP_VERSION\s*,?\s*value:\s*)v1','${1}v2' | Set-Content k8s\backend-deployment.yaml -NoNewline
+if (-not $Quick) {
+  $m = Select-String -Path backendpp.py -Pattern 'APP_VERSION", "v(\d+)"'
+  $old = [int]$m.Matches[0].Groups[1].Value; $new = $old + 1
+  Say "The lab says: change the backend IMAGE and redeploy. I change the code (version v$old -> v$new), commit and push."
+  Say "GitHub Actions runs the tests, builds a NEW image tagged with the commit SHA, pushes it, and the self-hosted runner rolls it out."
+  $txt = [IO.File]::ReadAllText("$PWDackendpp.py")
+  $txt = $txt -replace ('APP_VERSION", "v' + $old + '"'), ('APP_VERSION", "v' + $new + '"')
+  [IO.File]::WriteAllText("$PWDackendpp.py", $txt, (New-Object Text.UTF8Encoding($false)))
   Run "git diff --stat"
-  Run "git commit -am 'demo: backend version v2'"
+  Run "git commit -am 'demo: backend version v$new'"
   Run "git push origin main"
-  Run "gh run watch --exit-status"
+  Start-Sleep 6
+  $id = gh run list --limit 1 --json databaseId -q '.[0].databaseId'
+  Run "gh run watch $id --exit-status"
+  Say "Pipeline done: tests, build+push, deploy. Now the rollout itself:"
 } else {
+  Say "Fallback without internet: same effect on the Service, but no new image (env var only)."
   Run "kubectl set env deployment/backend APP_VERSION=v2"
+  Run "kubectl annotate deployment/backend kubernetes.io/change-cause='version v2 (set env)' --overwrite"
 }
-Run "kubectl annotate deployment/backend kubernetes.io/change-cause='version v2' --overwrite"
 Run "kubectl rollout status deployment/backend --timeout=180s"
+$revNew = kubectl get deploy backend -o jsonpath="{.metadata.annotations['deployment\.kubernetes\.io/revision']}"
+Run "kubectl get deploy backend -o custom-columns=IMAGE:.spec.template.spec.containers[0].image"
 Run "kubectl get pods -l app=backend"
-Say "Look at the other window: version flipped to v2, error counter still 0."
+Say "Look at the other window: version flipped to the new one, error counter still 0."
 Pause-Demo
 
 Step 5 "Rollout history and undo" @(
@@ -104,12 +118,16 @@ Run "kubectl rollout history deployment/backend"
 Run "kubectl rollout undo deployment/backend"
 Run "kubectl rollout status deployment/backend --timeout=180s"
 Run "kubectl rollout history deployment/backend"
-Say "Window 2 shows v2 -> v1, still zero errors."
+Say "Window 2 shows the new version going back to the old one, still zero errors."
 Pause-Demo
 
-Step 6 "Clean up" @("Back to the normal 2 replicas.")
+Step 6 "Back to the git state" @(
+  "After the undo the cluster runs the OLD image, but git (the source of truth) says new. I roll forward again so cluster == git.",
+  "That is also why in real life you fix forward with a commit rather than only undoing by hand.")
+if ($Quick) { Run "kubectl set env deployment/backend APP_VERSION-" }
+else        { Run "kubectl rollout undo deployment/backend --to-revision=$revNew" }
 Run "kubectl scale deployment backend --replicas=2"
-Run "kubectl rollout status deployment/backend --timeout=120s"
+Run "kubectl rollout status deployment/backend --timeout=180s"
+Run "kubectl get deploy backend -o custom-columns=IMAGE:.spec.template.spec.containers[0].image,READY:.status.readyReplicas"
 Run "kubectl get pods"
-if ($ViaPipeline) { Write-Host "`nViaPipeline: git still says v2. Run: git revert HEAD ; git push  (or leave it)" -ForegroundColor Yellow }
-Write-Host "`nClose the two extra windows (Ctrl+C). Demo finished." -ForegroundColor Green
+Write-Host "Close the two extra windows (Ctrl+C). Demo finished." -ForegroundColor Green
