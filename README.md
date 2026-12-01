@@ -97,6 +97,10 @@ minikube service frontend --url      # keep this terminal open, open the URL
 ```
 `imagePullPolicy: IfNotPresent` lets the cluster use the loaded image. If you rebuild with the same tag, run `minikube image rm docker.io/hosni01/lab5-backend:latest` before loading again. After the first pipeline run this step is no longer needed.
 
+The app served by the frontend Service (URL given by `minikube service frontend --url`):
+
+![App running on Minikube through the frontend Service](docs/screenshots/08-app-k8s.png)
+
 ### 3.5 CI/CD setup (once)
 1. Docker Hub: *Account settings → Personal access tokens → New* with **Read & Write**. Check the repos are **public** (the cluster pulls without credentials).
 2. GitHub secrets (never in files):
@@ -104,12 +108,17 @@ minikube service frontend --url      # keep this terminal open, open the URL
    gh secret set DOCKERHUB_USERNAME -R gh1hosni/lab5-devops
    gh secret set DOCKERHUB_TOKEN    -R gh1hosni/lab5-devops
    ```
+   Both secrets are registered (`gh secret list` shows names only, never values), see the first part of [14-pods-sha.png](docs/screenshots/14-pods-sha.png).
 3. Self-hosted runner, installed in `C:\actions-runner` (download from repo *Settings → Actions → Runners → New self-hosted runner*), then:
    ```powershell
    $t = gh api -X POST repos/gh1hosni/lab5-devops/actions/runners/registration-token --jq .token
    .\config.cmd --url https://github.com/gh1hosni/lab5-devops --token $t --name hosni-laptop --unattended
    .\run.cmd          # keep this window open: status must be Idle on GitHub
    ```
+   The runner connected to GitHub, listening, then picking up and completing the `deploy` job:
+
+   ![Self-hosted runner listening and running the deploy job](docs/screenshots/11-runner-idle.png)
+
 4. `git push origin main` and watch: `gh run watch`.
 
 ## 4. CI/CD pipeline (`.github/workflows/ci-cd.yml`)
@@ -125,6 +134,20 @@ minikube service frontend --url      # keep this terminal open, open the URL
 - **Why the manifests are pinned to the SHA before `apply`**: otherwise `apply` would first revert the Deployment to `:latest`, then `set image` would roll again (two rollouts).
 - `paths-ignore` for `docs/**` and `**.md`: README or screenshot pushes do not rebuild or redeploy.
 - Requirements at push time: Minikube running, runner window open, internet.
+
+First successful run (commit `442d652`): `test`, `build-push` and `deploy` all green.
+
+![GitHub Actions run, three green jobs](docs/screenshots/12-actions-green.png)
+
+Images pushed to Docker Hub, tagged with the commit SHA and `latest`:
+
+![Docker Hub tags of lab5-backend](docs/screenshots/13a-dockerhub-backend.png)
+
+![Docker Hub tags of lab5-frontend](docs/screenshots/13b-dockerhub-frontend.png)
+
+Cluster state after that deploy: pods Running, and both Deployments on the SHA image (`kubectl get deploy -o wide`):
+
+![kubectl: secrets list, pods and deployments on the SHA tag](docs/screenshots/14-pods-sha.png)
 
 ## 5. Why Kubernetes handles launch order, probes and shutdown the way it does
 
@@ -166,31 +189,31 @@ The backend version comes from the image (`APP_VERSION` default in `backend/app.
 Persistence check: add a task, `kubectl delete pod -l app=postgres`, wait for the new pod, refresh: the task is still there (PVC).
 
 ## 7. Screenshots for the report
-Save them in `docs/screenshots/` with these names.
+Files live in `docs/screenshots/`. **Done** = file exists and is linked in the section named in the last column.
 
-| # | File name | What to capture | Command / place |
-|---|---|---|---|
-| 1 | `01-tools.png` | Docker, kubectl, Minikube, git versions | `docker --version; kubectl version --client; minikube version; git --version` |
-| 2 | `02-minikube-nodes.png` | cluster ready | `minikube status; kubectl get nodes` |
-| 3 | `03-tests.png` | backend 10 passed, frontend 2 passed | section 3.2 |
-| 4 | `04-compose-ps.png` | 3 containers, postgres healthy | `docker compose ps` |
-| 5 | `05-app-compose.png` | app in the browser with a task | http://localhost:8080 |
-| 6 | `06-k8s-resources.png` | all pods Running 1/1, services, PVC Bound | `kubectl get pods,svc,pvc` |
-| 7 | `07-initcontainer.png` | initContainer `Completed`, exit code 0 | `kubectl describe pod <backend-pod>` (Init Containers part) |
-| 8 | `08-app-k8s.png` | app through the frontend Service | `minikube service frontend --url` |
-| 9 | `09-persistence.png` | task still there after Postgres pod deletion | section 6, last paragraph |
-| 10 | `10-secrets-ghactions.png` | the two repository secrets (names only) | GitHub *Settings → Secrets and variables → Actions* |
-| 11 | `11-runner-idle.png` | runner `hosni-laptop` Idle / online | GitHub *Settings → Actions → Runners* |
-| 12 | `12-actions-green.png` | run with test, build-push, deploy all green | GitHub *Actions* tab |
-| 13 | `13-dockerhub-tags.png` | both repos with the SHA tag and `latest`, public | hub.docker.com |
-| 14 | `14-pods-sha.png` | pods showing the SHA image | `kubectl get pods -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[0].image` |
-| 15 | `15-scale.png` | 3 backend pods | demo step Scaling |
-| 16 | `16-self-healing.png` | a pod deleted and its replacement appearing | demo step Self-healing |
-| 17 | `17-rolling-loop.png` | health-loop window: v-old switching to v-new, `errors=0` | second demo window |
-| 18 | `18-rollout-history-undo.png` | history and undo output | demo step History / undo |
-| 19 | `19-workflow-file.png` | the `deploy` job `if:` condition (PR gating) | `.github/workflows/ci-cd.yml` |
+| # | File | What to capture | Command / place | Status |
+|---|---|---|---|---|
+| 1 | `01-tools.png` | Docker, kubectl, Minikube, git versions | `docker --version; kubectl version --client; minikube version; git --version` | **TODO** |
+| 2 | `02-minikube-nodes.png` | cluster ready | `minikube status; kubectl get nodes` | **TODO** |
+| 3 | `03-tests.png` | backend 10 passed, frontend 2 passed | section 3.2 | **TODO** |
+| 4 | `04-compose-ps.png` | 3 containers, postgres healthy | `docker compose ps` | **TODO** |
+| 5 | `05-app-compose.png` | app in the browser with a task | http://localhost:8080 | **TODO** |
+| 6 | `06-k8s-resources.png` | all pods Running 1/1, services, PVC Bound | `kubectl get pods,svc,pvc` | **TODO** (14 shows pods and deployments, but not services or the PVC) |
+| 7 | `07-initcontainer.png` | initContainer `Completed`, exit code 0 | `kubectl describe pod <backend-pod>` (Init Containers part) | **TODO** |
+| 8 | [`08-app-k8s.png`](docs/screenshots/08-app-k8s.png) | app through the frontend Service | `minikube service frontend --url` | Done, section 3.4 |
+| 9 | `09-persistence.png` | task still there after Postgres pod deletion | section 6, last paragraph | **TODO** (08 shows a task but not the before/after proof) |
+| 10 | [`14-pods-sha.png`](docs/screenshots/14-pods-sha.png) | the two repository secrets (names only) | `gh secret list` | Partly: names shown in the terminal. The GitHub *Settings > Secrets and variables > Actions* page would be cleaner |
+| 11 | [`11-runner-idle.png`](docs/screenshots/11-runner-idle.png) | runner listening and running a job | runner terminal | Done as terminal view, section 3.5. Optional: GitHub *Settings > Actions > Runners* page showing `hosni-laptop` Idle |
+| 12 | [`12-actions-green.png`](docs/screenshots/12-actions-green.png) | run with test, build-push, deploy all green | GitHub *Actions* tab | Done, section 4 |
+| 13 | [`13a`](docs/screenshots/13a-dockerhub-backend.png), [`13b`](docs/screenshots/13b-dockerhub-frontend.png) | both repos with the SHA tag and `latest` | hub.docker.com | Done, section 4. Public visibility is not visible in them: add one capture of a repo page showing "Public" |
+| 14 | [`14-pods-sha.png`](docs/screenshots/14-pods-sha.png) | pods and deployments on the SHA image | `kubectl get pods; kubectl get deploy -o wide` | Done, section 4 |
+| 15 | `15-scale.png` | 3 backend pods | demo step Scaling | **TODO** |
+| 16 | `16-self-healing.png` | a pod deleted and its replacement appearing | demo step Self-healing | **TODO** |
+| 17 | `17-rolling-loop.png` | health-loop window: old version switching to the new one, `errors=0` | second demo window | **TODO** |
+| 18 | `18-rollout-history-undo.png` | history and undo output | demo step History / undo | **TODO** |
+| 19 | `19-workflow-file.png` | the `deploy` job `if:` condition (PR gating) | `.github/workflows/ci-cd.yml` | **TODO** |
 
-Existing files in `docs/screenshots/` are not renamed; rename or replace them to match the table.
+Note: 12, 13 and 14 show the first pipeline run (`442d652`); later runs use newer SHAs, which is fine for the report.
 
 ## 8. Résumé en français : comment Kubernetes gère le lancement, la mise à l'échelle, le redémarrage et les mises à jour
 
