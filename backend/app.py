@@ -1,4 +1,5 @@
 import os
+import threading
 
 from flask import Flask, jsonify, request
 
@@ -50,8 +51,9 @@ def create_app():
     return app
 
 
-# Create tables at startup (retries until Postgres is up), but not during tests.
+# Create tables in the background (retries until Postgres is up) so the server starts
+# listening at once: /api/live answers immediately, /api/health stays 503 until the DB is ready.
 if os.getenv("SKIP_DB_INIT") != "1":
-    db.init_db()
+    threading.Thread(target=db.init_db, daemon=True).start()
 
 app = create_app()

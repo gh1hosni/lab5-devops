@@ -41,6 +41,6 @@ kubectl get pods -w
 kubectl get svc,pvc
 minikube service frontend
 ```
-Launch order: Kubernetes starts all pods at once. The backend retries the DB connection and its readiness
+Launch order: Kubernetes starts all pods at once. The backend retries the DB connection in a background thread (so it can answer `/api/live` at once and is not killed while waiting), and its readiness
 probe only passes once Postgres answers, so traffic only reaches ready pods.
 Screenshot placeholder: `kubectl get pods`, `kubectl get svc,pvc`, app in browser.

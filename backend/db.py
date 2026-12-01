@@ -20,9 +20,15 @@ def get_conn():
     return psycopg.connect(_conninfo(), row_factory=dict_row, connect_timeout=3)
 
 
-def init_db(retries=30, delay=2):
-    """K8s does not guarantee start order, so retry until Postgres accepts connections."""
-    for attempt in range(1, retries + 1):
+initialized = False  # True once the tasks table exists
+
+
+def init_db(delay=2):
+    """K8s does not guarantee start order, so retry (forever) until Postgres accepts connections."""
+    global initialized
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             with get_conn() as conn:
                 conn.execute(
@@ -31,14 +37,16 @@ def init_db(retries=30, delay=2):
                     "title TEXT NOT NULL, "
                     "done BOOLEAN NOT NULL DEFAULT FALSE)"
                 )
+            initialized = True
             return True
         except psycopg.OperationalError as e:
-            print(f"DB not ready (attempt {attempt}/{retries}): {e}", flush=True)
+            print(f"DB not ready (attempt {attempt}): {e}", flush=True)
             time.sleep(delay)
-    return False
 
 
 def db_ok():
+    if not initialized:
+        return False
     try:
         with get_conn() as conn:
             conn.execute("SELECT 1")
