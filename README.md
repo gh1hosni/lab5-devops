@@ -49,3 +49,15 @@ Screenshot placeholder: `kubectl get pods`, `kubectl get svc,pvc`, app in browse
 1. **initContainer `wait-for-postgres`** (`pg_isready -h postgres`) — backend containers don't start until the DB answers. This is the explicit "launch order" guard.
 2. **DB init retries forever** in a background thread, with backoff (2s → capped at 15s). It never gives up: if it stopped after N tries the pod would stay *live* but never *ready* and nothing would ever restart it. Retrying forever means a DB that comes back late (or after an outage) is always picked up.
 3. **readinessProbe `/api/health`** returns 503 until the init succeeded and the DB answers, so no traffic reaches a pod that can't serve.
+
+## Phase 4 — CI/CD (GitHub Actions + self-hosted runner)
+Workflow: `.github/workflows/ci-cd.yml`
+- `test` (ubuntu-latest): pytest + vitest. Runs on push and on pull requests.
+- `build-push` (ubuntu-latest, push to main only): builds both images, pushes `hosni01/lab5-*:<short-sha>` and `:latest`.
+- `deploy` (**self-hosted**, push to main only, never on PRs): pins images to the SHA, `kubectl apply -f k8s/`,
+  `kubectl set image`, `kubectl rollout status`.
+
+Why self-hosted: GitHub's runners cannot reach a Minikube cluster on a laptop; the runner on this machine uses the local kubeconfig.
+Why the deploy is blocked on PRs: a self-hosted runner executes code on your machine, so only trusted pushes to `main` may use it.
+Requirements: Minikube must be running when you push; the Docker Hub repos must be public (or add an imagePullSecret).
+Screenshot placeholders: Actions run (3 green jobs), Docker Hub tags, `kubectl get pods` with new SHA.

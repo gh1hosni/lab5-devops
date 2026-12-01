@@ -1,0 +1,110 @@
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:          # PRs run tests only (build-push and deploy are gated below)
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Backend tests (pytest, DB mocked)
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend tests (vitest)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+
+  build-push:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.vars.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: vars
+        run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/lab5-backend:${{ steps.vars.outputs.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/lab5-backend:latest
+      - name: Build & push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/lab5-frontend:${{ steps.vars.outputs.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/lab5-frontend:latest
+
+  deploy:
+    needs: build-push
+    # Never on pull requests: a PR must not be able to run code on the self-hosted machine.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    env:
+      SHA: ${{ needs.build-push.outputs.sha }}
+      DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point manifests at this commit's images
+        shell: powershell
+        run: |
+          # Pin the images to the SHA before apply, so apply does not roll back to :latest
+          # and trigger a second, pointless rollout.
+          foreach ($f in 'k8s/backend-deployment.yaml', 'k8s/frontend-deployment.yaml') {
+            (Get-Content $f -Raw) -replace ':latest', ":$env:SHA" | Set-Content $f -NoNewline
+          }
+          Select-String -Path k8s/*-deployment.yaml -Pattern 'image: hosni01'
+
+      - name: kubectl apply
+        shell: powershell
+        run: |
+          kubectl apply -f k8s/
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Set images (explicit, idempotent)
+        shell: powershell
+        run: |
+          kubectl set image deployment/backend  backend="$env:DH_USER/lab5-backend:$env:SHA"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          kubectl set image deployment/frontend frontend="$env:DH_USER/lab5-frontend:$env:SHA"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Wait for rollouts
+        shell: powershell
+        run: |
+          kubectl rollout status deployment/backend  --timeout=180s
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          kubectl rollout status deployment/frontend --timeout=180s
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          kubectl get pods
