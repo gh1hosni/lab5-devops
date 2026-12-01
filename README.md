@@ -26,3 +26,21 @@ docker compose logs backend
 ```
 Open http://localhost:8080. Stop with `docker compose down` (add `-v` to wipe the DB volume).
 Screenshot placeholder: app in browser, `docker compose ps`.
+
+## Phase 3 — Kubernetes (Minikube)
+Build images inside Minikube's Docker (PowerShell):
+```
+& minikube -p minikube docker-env --shell powershell | Invoke-Expression
+docker build -t hosni01/lab5-backend:latest ./backend
+docker build -t hosni01/lab5-frontend:latest ./frontend
+```
+Deploy and check:
+```
+kubectl apply -f k8s/
+kubectl get pods -w
+kubectl get svc,pvc
+minikube service frontend
+```
+Launch order: Kubernetes starts all pods at once. The backend retries the DB connection and its readiness
+probe only passes once Postgres answers, so traffic only reaches ready pods.
+Screenshot placeholder: `kubectl get pods`, `kubectl get svc,pvc`, app in browser.

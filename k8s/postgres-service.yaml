@@ -1,0 +1,11 @@
+# ClusterIP (internal only): the DB is reachable by other pods as "postgres", not from outside.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  type: ClusterIP
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+      targetPort: 5432
