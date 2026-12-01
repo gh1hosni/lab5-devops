@@ -61,16 +61,21 @@ Pause-Demo
 
 # ---------------------------------------------------------------- 4
 Step 4 "Rolling update with zero downtime" @(
-  "A second window will call /api/health twice a second through the real path (nginx -> backend Service) and print the version.",
+  "A second window will call /api/health twice a second through the real path (frontend Service -> nginx -> backend Service), from a separate probe pod and print the version.",
   "Then I change the version v1 -> v2. Because maxUnavailable=0 and maxSurge=1, Kubernetes starts one new pod, waits for its readiness probe, only then removes an old one.",
   "Watch the second window: v1 switches to v2 and there is no ERROR line.")
-$fe = kubectl get pod -l app=frontend -o jsonpath='{.items[0].metadata.name}'
+# Dedicated probe pod (not part of any Deployment) so it survives frontend/backend rollouts.
+kubectl get pod probe *> $null
+if ($LASTEXITCODE -ne 0) {
+  kubectl run probe --image=nginx:alpine --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 86400 | Out-Null
+  kubectl wait --for=condition=Ready pod/probe --timeout=90s | Out-Null
+}
 $watcher = Join-Path $env:TEMP "lab5-watch.ps1"
 @"
 `$ok=0; `$err=0; `$start=`$null
-Write-Host 'Calling /api/health every 0.5s (via nginx -> backend Service). Ctrl+C to stop.' -ForegroundColor Cyan
+Write-Host 'Calling /api/health every 0.5s (frontend Service -> nginx -> backend Service). Ctrl+C to stop.' -ForegroundColor Cyan
 while (`$true) {
-  `$r = kubectl exec $fe -- wget -q -T 2 -O - http://127.0.0.1/api/health 2>`$null
+  `$r = kubectl exec probe -- wget -q -T 2 -O - http://frontend/api/health 2>`$null
   if (`$LASTEXITCODE -eq 0 -and `$r) {
     `$v = (`$r | ConvertFrom-Json).version; `$ok++
     if (-not `$start) { `$start = `$v }
@@ -129,5 +134,6 @@ else        { Run "kubectl rollout undo deployment/backend --to-revision=$revNew
 Run "kubectl scale deployment backend --replicas=2"
 Run "kubectl rollout status deployment/backend --timeout=180s"
 Run "kubectl get deploy backend -o custom-columns=IMAGE:.spec.template.spec.containers[0].image,READY:.status.readyReplicas"
+Run "kubectl delete pod probe --wait=false"
 Run "kubectl get pods"
 Write-Host "Close the two extra windows (Ctrl+C). Demo finished." -ForegroundColor Green
