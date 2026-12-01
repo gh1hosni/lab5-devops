@@ -9,3 +9,11 @@ cd backend  && pip install -r requirements.txt && python -m pytest -q     # 9 pa
 cd frontend && npm install && npm test                                    # 2 passed
 ```
 Screenshot placeholder: test results.
+
+## Probes: `/api/live` vs `/api/health`
+- `GET /api/live` → always 200 while the process runs, never touches the DB. Used for the **livenessProbe**.
+- `GET /api/health` → 200 only if Postgres is reachable, else 503. Used for the **readinessProbe**.
+
+Why two: if Postgres goes down, restarting backend pods would not fix anything. With readiness failing,
+Kubernetes just removes the pods from the Service endpoints (no traffic to broken pods); they come back
+automatically when the DB returns. Liveness only restarts a pod that is truly stuck/dead.

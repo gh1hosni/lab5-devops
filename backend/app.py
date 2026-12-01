@@ -10,6 +10,11 @@ VERSION = os.getenv("APP_VERSION", "v1")
 def create_app():
     app = Flask(__name__)
 
+    @app.get("/api/live")
+    def live():
+        # Liveness probe: process is up. Deliberately does NOT touch the DB.
+        return jsonify(status="alive")
+
     @app.get("/api/health")
     def health():
         # Readiness probe: only healthy once the DB is reachable.

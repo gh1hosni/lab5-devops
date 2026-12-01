@@ -63,3 +63,11 @@ def test_delete_task(client, monkeypatch):
 def test_delete_not_found(client, monkeypatch):
     monkeypatch.setattr(db, "delete_task", lambda i: False)
     assert client.delete("/api/tasks/9").status_code == 404
+
+
+def test_live_does_not_touch_db(client, monkeypatch):
+    def boom():
+        raise AssertionError("DB must not be called")
+    monkeypatch.setattr(db, "db_ok", boom)
+    r = client.get("/api/live")
+    assert r.status_code == 200
