@@ -17,3 +17,12 @@ Screenshot placeholder: test results.
 Why two: if Postgres goes down, restarting backend pods would not fix anything. With readiness failing,
 Kubernetes just removes the pods from the Service endpoints (no traffic to broken pods); they come back
 automatically when the DB returns. Liveness only restarts a pod that is truly stuck/dead.
+
+## Phase 2 — Containers (docker compose)
+```
+docker compose up --build -d
+docker compose ps
+docker compose logs backend
+```
+Open http://localhost:8080. Stop with `docker compose down` (add `-v` to wipe the DB volume).
+Screenshot placeholder: app in browser, `docker compose ps`.
