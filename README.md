@@ -84,6 +84,8 @@ docker compose down               # add -v to wipe the DB volume
 ```
 Open http://localhost:8080, add a task, refresh: it persists.
 
+![App served by docker compose on localhost:8080](docs/screenshots/05-app-compose.png)
+
 ### 3.4 Deploy on Minikube (manual, first time)
 This Minikube uses the *containerd* runtime, so `minikube docker-env` does not work. Build on the host and load the images into the cluster:
 ```powershell
@@ -96,6 +98,10 @@ kubectl get pods,svc,pvc
 minikube service frontend --url      # keep this terminal open, open the URL
 ```
 `imagePullPolicy: IfNotPresent` lets the cluster use the loaded image. If you rebuild with the same tag, run `minikube image rm docker.io/hosni01/lab5-backend:latest` before loading again. After the first pipeline run this step is no longer needed.
+
+All resources after `kubectl apply` (3 Deployments Ready, Services, PVC `Bound`):
+
+![kubectl get deploy,pods,svc,pvc](docs/screenshots/06-k8s-resources.png)
 
 The app served by the frontend Service (URL given by `minikube service frontend --url`):
 
@@ -187,8 +193,27 @@ Run from the repo root, pauses between steps and prints what to say.
 | History / undo | `kubectl rollout history deployment/backend`, `kubectl rollout undo deployment/backend` | previous revision restored with no downtime |
 | Back to git | `rollout undo --to-revision=<new>` | cluster matches git again |
 
-The backend version comes from the image (`APP_VERSION` default in `backend/app.py`), so a new image is a real new version. The health loop calls the frontend Service from a separate `probe` pod, so it keeps working while the frontend pods roll too.
+The demo opens two helper windows (app URL, health loop), tracks their PIDs and closes only those itself at the end (Ctrl+C-safe `finally`); it never touches the runner window. The backend version comes from the image (`APP_VERSION` default in `backend/app.py`), so a new image is a real new version. The health loop calls the frontend Service from a separate `probe` pod, so it keeps working while the frontend pods roll too.
 Persistence check: add a task, `kubectl delete pod -l app=postgres`, wait for the new pod, refresh: the task is still there (PVC).
+
+| Before | Postgres pod deleted and recreated | After refresh |
+|---|---|---|
+| ![two tasks before](docs/screenshots/09a-persistence-before.png) | ![kubectl delete pod -l app=postgres](docs/screenshots/09b-persistence-delete-pod.png) | ![same two tasks after](docs/screenshots/09c-persistence-after.png) |
+
+Demo evidence:
+
+- **Scaling** to 3 backend replicas, 3 endpoints behind the `backend` Service:
+  ![kubectl scale and get pods -o wide](docs/screenshots/15-scale.png)
+- **Self-healing**: a backend pod deleted, a replacement (young AGE) reaches 1/1:
+  ![pod replaced automatically](docs/screenshots/16-self-healing.png)
+- **Rolling update, zero downtime**: the health loop flips from v3 (yellow) to v4 (green) with `errors=0`:
+  ![health loop v3 to v4](docs/screenshots/17-rolling-loop.png)
+- The same, during a real pipeline run (left: `gh run watch`, right: health loop, `errors=0` throughout):
+  ![pipeline and health loop side by side](docs/screenshots/17b-pipeline-and-loop.png)
+- **History and undo**:
+  ![rollout undo and history](docs/screenshots/18-rollout-history-undo.png)
+- **Back to the git state** (scale to 2, image = pipeline SHA, probe pod removed):
+  ![cleanup and roll-forward](docs/screenshots/18b-cleanup-roll-forward.png)
 
 ## 7. Screenshots for the report
 Files live in `docs/screenshots/`. **Done** = file exists and is linked in the section named in the last column.
@@ -199,20 +224,20 @@ Files live in `docs/screenshots/`. **Done** = file exists and is linked in the s
 | 2 | `02-minikube-nodes.png` | cluster ready | `minikube status; kubectl get nodes` | **TODO** |
 | 3 | `03-tests.png` | backend 10 passed, frontend 2 passed | section 3.2 | **TODO** |
 | 4 | `04-compose-ps.png` | 3 containers, postgres healthy | `docker compose ps` | **TODO** |
-| 5 | `05-app-compose.png` | app in the browser with a task | http://localhost:8080 | **TODO** |
-| 6 | `06-k8s-resources.png` | all pods Running 1/1, services, PVC Bound | `kubectl get pods,svc,pvc` | **TODO** (14 shows pods and deployments, but not services or the PVC) |
+| 5 | [`05-app-compose.png`](docs/screenshots/05-app-compose.png) | app in the browser with a task | http://localhost:8080 | Done, section 3.3. The task list is empty in it: add a task and retake if you want it to show data |
+| 6 | [`06-k8s-resources.png`](docs/screenshots/06-k8s-resources.png) | all pods Running 1/1, services, PVC Bound | `kubectl get deploy,pods,svc,pvc` | Done, section 3.4 |
 | 7 | `07-initcontainer.png` | initContainer `Completed`, exit code 0 | `kubectl describe pod <backend-pod>` (Init Containers part) | **TODO** |
 | 8 | [`08-app-k8s.png`](docs/screenshots/08-app-k8s.png) | app through the frontend Service | `minikube service frontend --url` | Done, section 3.4 |
-| 9 | `09-persistence.png` | task still there after Postgres pod deletion | section 6, last paragraph | **TODO** (08 shows a task but not the before/after proof) |
+| 9 | [`09a`](docs/screenshots/09a-persistence-before.png), [`09b`](docs/screenshots/09b-persistence-delete-pod.png), [`09c`](docs/screenshots/09c-persistence-after.png) | task still there after Postgres pod deletion | section 6 | Done, section 6 |
 | 10 | [`14-pods-sha.png`](docs/screenshots/14-pods-sha.png) | the two repository secrets (names only) | `gh secret list` | Partly: names shown in the terminal. The GitHub *Settings > Secrets and variables > Actions* page would be cleaner |
 | 11 | [`11-runner-idle.png`](docs/screenshots/11-runner-idle.png) | runner listening and running a job | runner terminal | Done as terminal view, section 3.5. Optional: GitHub *Settings > Actions > Runners* page showing `hosni-laptop` Idle |
 | 12 | [`12-actions-green.png`](docs/screenshots/12-actions-green.png) | run with test, build-push, deploy all green | GitHub *Actions* tab | Done, section 4 |
 | 13 | [`13a`](docs/screenshots/13a-dockerhub-backend.png), [`13b`](docs/screenshots/13b-dockerhub-frontend.png) | both repos with the SHA tag and `latest` | hub.docker.com | Done, section 4. Public visibility is not visible in them: add one capture of a repo page showing "Public" |
 | 14 | [`14-pods-sha.png`](docs/screenshots/14-pods-sha.png) | pods and deployments on the SHA image | `kubectl get pods; kubectl get deploy -o wide` | Done, section 4 |
-| 15 | `15-scale.png` | 3 backend pods | demo step Scaling | **TODO** |
-| 16 | `16-self-healing.png` | a pod deleted and its replacement appearing | demo step Self-healing | **TODO** |
-| 17 | `17-rolling-loop.png` | health-loop window: old version switching to the new one, `errors=0` | second demo window | **TODO** |
-| 18 | `18-rollout-history-undo.png` | history and undo output | demo step History / undo | **TODO** |
+| 15 | [`15-scale.png`](docs/screenshots/15-scale.png) | 3 backend pods | demo step Scaling | Done, section 6 |
+| 16 | [`16-self-healing.png`](docs/screenshots/16-self-healing.png) | a pod deleted and its replacement appearing | demo step Self-healing | Done, section 6. It starts at t+4s, so the `kubectl delete pod` line is not visible |
+| 17 | [`17-rolling-loop.png`](docs/screenshots/17-rolling-loop.png), [`17b`](docs/screenshots/17b-pipeline-and-loop.png) | health-loop window: old version switching to the new one, `errors=0` | second demo window | Done, section 6 |
+| 18 | [`18-rollout-history-undo.png`](docs/screenshots/18-rollout-history-undo.png), [`18b`](docs/screenshots/18b-cleanup-roll-forward.png) | history and undo output | demo step History / undo | Done, section 6. Retake after a newer run to show the `vN (sha)` labels in CHANGE-CAUSE |
 | 19 | `19-workflow-file.png` | the `deploy` job `if:` condition (PR gating) | `.github/workflows/ci-cd.yml` | **TODO** |
 
 Note: 12, 13 and 14 show the first pipeline run (`442d652`); later runs use newer SHAs, which is fine for the report.

@@ -18,6 +18,24 @@ function Step($n, $title, $say) {
   foreach ($s in $say) { Say $s }
   if (-not $NoPause) { Read-Host "`n  [Enter to run]" | Out-Null }
 }
+# --- helper windows: started by this script, tracked by PID, and the ONLY processes it ever stops ---
+$script:Helpers = @()
+function Start-Helper($argList) {
+  $p = Start-Process powershell -ArgumentList $argList -PassThru
+  $script:Helpers += $p
+}
+function Stop-Helpers {
+  foreach ($p in $script:Helpers) {
+    try {
+      if ($p.HasExited) { continue }
+      # Safety net: never touch anything that looks like the GitHub runner.
+      $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)" -ErrorAction SilentlyContinue).CommandLine
+      if ($cmd -match 'Runner\.|actions-runner|run\.cmd') { Write-Host "  (skipping PID $($p.Id): looks like the runner)" -ForegroundColor Red; continue }
+      taskkill /PID $p.Id /T /F 2>&1 | Out-Null     # /T = only this window's own children (e.g. the minikube tunnel)
+    } catch {}
+  }
+  $script:Helpers = @()
+}
 function Pause-Demo { if (-not $NoPause) { Read-Host "`n  [Enter for next step]" | Out-Null } }
 
 # ---------------------------------------------------------------- preflight
@@ -48,6 +66,7 @@ if (-not $Quick) {
   Write-Host "Preflight OK: runner online ($($online -join ', '))." -ForegroundColor Green
 }
 
+try {
 # ---------------------------------------------------------------- 0
 Step 0 "State of the cluster" @(
   "3 tiers, each its own Deployment + Service: frontend (nginx+React), backend (Flask), postgres.",
@@ -61,8 +80,8 @@ Step 1 "Access through the frontend Service" @(
   "The frontend Service is a NodePort. With the Docker driver on Windows, minikube opens a tunnel and gives a local URL.",
   "A new window opens with the URL: open it in the browser and add a task.",
   "The browser only talks to nginx; nginx proxies /api to the backend Service. That's why there is no CORS and no API URL in the build.")
-Start-Process powershell -ArgumentList "-NoExit","-Command","minikube service frontend --url"
-Write-Host "  (copy the http://127.0.0.1:xxxxx URL from the new window)" -ForegroundColor DarkGray
+Start-Helper @("-NoExit","-Command","`$Host.UI.RawUI.WindowTitle='DEMO helper - app URL (closed automatically)'; minikube service frontend --url")
+Write-Host "  (copy the http://127.0.0.1:xxxxx URL from the new window; it is closed automatically at the end)" -ForegroundColor DarkGray
 Pause-Demo
 
 # ---------------------------------------------------------------- 2
@@ -100,6 +119,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 $watcher = Join-Path $env:TEMP "lab5-watch.ps1"
 @"
+`$Host.UI.RawUI.WindowTitle = 'DEMO helper - health loop (closed automatically)'
 `$ok=0; `$err=0; `$start=`$null
 Write-Host 'Calling /api/health every 0.5s (frontend Service -> nginx -> backend Service). Ctrl+C to stop.' -ForegroundColor Cyan
 while (`$true) {
@@ -114,7 +134,7 @@ while (`$true) {
   Start-Sleep -Milliseconds 500
 }
 "@ | Set-Content -Path $watcher -Encoding ASCII
-Start-Process powershell -ArgumentList "-NoExit","-ExecutionPolicy","Bypass","-File",$watcher
+Start-Helper @("-NoExit","-ExecutionPolicy","Bypass","-File",$watcher)
 Start-Sleep 5
 
 if (-not $Quick) {
@@ -164,4 +184,9 @@ Run "kubectl rollout status deployment/backend --timeout=180s"
 Run "kubectl get deploy backend -o custom-columns=IMAGE:.spec.template.spec.containers[0].image,READY:.status.readyReplicas"
 Run "kubectl delete pod probe --wait=false"
 Run "kubectl get pods"
-Write-Host "Close the two extra windows (Ctrl+C). Demo finished." -ForegroundColor Green
+Write-Host "Demo finished. The two helper windows (URL + health loop) were opened by this script and will be closed by it." -ForegroundColor Green
+Write-Host "Never press Ctrl+C or close the RUNNER window (run.cmd)." -ForegroundColor Yellow
+if (-not $NoPause) { Read-Host "  [Enter to close the helper windows]" | Out-Null }
+} finally {
+  Stop-Helpers      # also runs on Ctrl+C / errors; kills only the PIDs recorded by Start-Helper
+}
