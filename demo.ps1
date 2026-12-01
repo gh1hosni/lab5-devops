@@ -85,13 +85,13 @@ Start-Process powershell -ArgumentList "-NoExit","-ExecutionPolicy","Bypass","-F
 Start-Sleep 5
 
 if (-not $Quick) {
-  $m = Select-String -Path backendpp.py -Pattern 'APP_VERSION", "v(\d+)"'
+  $m = Select-String -Path backend\app.py -Pattern 'APP_VERSION", "v(\d+)"'
   $old = [int]$m.Matches[0].Groups[1].Value; $new = $old + 1
   Say "The lab says: change the backend IMAGE and redeploy. I change the code (version v$old -> v$new), commit and push."
   Say "GitHub Actions runs the tests, builds a NEW image tagged with the commit SHA, pushes it, and the self-hosted runner rolls it out."
-  $txt = [IO.File]::ReadAllText("$PWDackendpp.py")
+  $txt = [IO.File]::ReadAllText("$PWD\backend\app.py")
   $txt = $txt -replace ('APP_VERSION", "v' + $old + '"'), ('APP_VERSION", "v' + $new + '"')
-  [IO.File]::WriteAllText("$PWDackendpp.py", $txt, (New-Object Text.UTF8Encoding($false)))
+  [IO.File]::WriteAllText("$PWD\backend\app.py", $txt, (New-Object Text.UTF8Encoding($false)))
   Run "git diff --stat"
   Run "git commit -am 'demo: backend version v$new'"
   Run "git push origin main"
