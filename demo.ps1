@@ -107,10 +107,13 @@ Say "Same count again, a new pod name and a young AGE."
 Pause-Demo
 
 # ---------------------------------------------------------------- 4
+# Current version = default in backend/app.py (what the cluster runs now); next = current + 1.
+$verMatch = Select-String -Path backend\app.py -Pattern 'APP_VERSION", "v(\d+)"'
+$cur = [int]$verMatch.Matches[0].Groups[1].Value; $nxt = $cur + 1
 Step 4 "Rolling update with zero downtime" @(
   "A second window will call /api/health twice a second through the real path (frontend Service -> nginx -> backend Service), from a separate probe pod and print the version.",
-  "Then I change the version v1 -> v2. Because maxUnavailable=0 and maxSurge=1, Kubernetes starts one new pod, waits for its readiness probe, only then removes an old one.",
-  "Watch the second window: v1 switches to v2 and there is no ERROR line.")
+  "Then I change the version v$cur -> v$nxt. Because maxUnavailable=0 and maxSurge=1, Kubernetes starts one new pod, waits for its readiness probe, only then removes an old one.",
+  "Watch the second window: v$cur switches to v$nxt and there is no ERROR line.")
 # Dedicated probe pod (not part of any Deployment) so it survives frontend/backend rollouts.
 kubectl get pod probe *> $null
 if ($LASTEXITCODE -ne 0) {
@@ -138,15 +141,13 @@ Start-Helper @("-NoExit","-ExecutionPolicy","Bypass","-File",$watcher)
 Start-Sleep 5
 
 if (-not $Quick) {
-  $m = Select-String -Path backend\app.py -Pattern 'APP_VERSION", "v(\d+)"'
-  $old = [int]$m.Matches[0].Groups[1].Value; $new = $old + 1
-  Say "The lab says: change the backend IMAGE and redeploy. I change the code (version v$old -> v$new), commit and push."
+  Say "The lab says: change the backend IMAGE and redeploy. I change the code (version v$cur -> v$nxt), commit and push."
   Say "GitHub Actions runs the tests, builds a NEW image tagged with the commit SHA, pushes it, and the self-hosted runner rolls it out."
   $txt = [IO.File]::ReadAllText("$PWD\backend\app.py")
-  $txt = $txt -replace ('APP_VERSION", "v' + $old + '"'), ('APP_VERSION", "v' + $new + '"')
+  $txt = $txt -replace ('APP_VERSION", "v' + $cur + '"'), ('APP_VERSION", "v' + $nxt + '"')
   [IO.File]::WriteAllText("$PWD\backend\app.py", $txt, (New-Object Text.UTF8Encoding($false)))
   Run "git diff --stat"
-  Run "git commit -am 'demo: backend version v$new'"
+  Run "git commit -am 'demo: backend version v$nxt'"
   Run "git push origin main"
   Start-Sleep 6
   $id = gh run list --limit 1 --json databaseId -q '.[0].databaseId'
@@ -154,8 +155,8 @@ if (-not $Quick) {
   Say "Pipeline done: tests, build+push, deploy. Now the rollout itself:"
 } else {
   Say "Fallback without internet: same effect on the Service, but no new image (env var only)."
-  Run "kubectl set env deployment/backend APP_VERSION=v2"
-  Run "kubectl annotate deployment/backend kubernetes.io/change-cause='version v2 (set env)' --overwrite"
+  Run "kubectl set env deployment/backend APP_VERSION=v$nxt"
+  Run "kubectl annotate deployment/backend kubernetes.io/change-cause='version v$nxt (set env)' --overwrite"
 }
 Run "kubectl rollout status deployment/backend --timeout=180s"
 $revNew = kubectl get deploy backend -o jsonpath="{.metadata.annotations['deployment\.kubernetes\.io/revision']}"
@@ -166,9 +167,10 @@ Pause-Demo
 
 Step 5 "Rollout history and undo" @(
   "Kubernetes keeps each ReplicaSet as a revision. history lists them.",
-  "undo is a rollback: the same rolling mechanism in reverse, again with no downtime. Version goes back to v1.")
+  "undo is a rollback: the same rolling mechanism in reverse, again with no downtime. Version goes back to v$cur.")
 Run "kubectl rollout history deployment/backend"
 Run "kubectl rollout undo deployment/backend"
+Say "The warning about last-applied-configuration is harmless: undo changes the live Deployment but not the annotation kubectl apply keeps. The next pipeline run re-applies the manifests from git, which restores consistency."
 Run "kubectl rollout status deployment/backend --timeout=180s"
 Run "kubectl rollout history deployment/backend"
 Say "Window 2 shows the new version going back to the old one, still zero errors."
