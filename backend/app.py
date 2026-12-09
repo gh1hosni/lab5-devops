@@ -5,7 +5,7 @@ from flask import Flask, jsonify, request
 
 import db
 
-VERSION = os.getenv("APP_VERSION", "v5")
+VERSION = os.getenv("APP_VERSION", "v6")
 
 
 def create_app():
