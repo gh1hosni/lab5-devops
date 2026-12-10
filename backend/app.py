@@ -5,7 +5,7 @@ from flask import Flask, jsonify, request
 
 import db
 
-VERSION = os.getenv("APP_VERSION", "v8")
+VERSION = os.getenv("APP_VERSION", "v9")
 PRIORITIES = ("low", "medium", "high")
 
 
