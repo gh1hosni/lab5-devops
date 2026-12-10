@@ -327,3 +327,12 @@ Deploy never runs on pull requests (`.github/workflows/ci-cd.yml`):
 - A few errors during rollback/scale-down in the health loop: shutdown race, fixed by `preStop` (section 5.3).
 - Health-loop errors during the pipeline demo came from the test harness: it exec'd into a frontend pod that the deploy was replacing. Fixed with a dedicated `probe` pod outside any Deployment.
 - `kubectl diff` needs a `diff` binary, absent on this Windows machine; compare live and manifest manually.
+## Monitoring and CI/CD
+
+This project uses GitHub Actions to automatically verify code changes.
+
+- Pull requests trigger automated tests using pytest and Vitest.
+- Changes are checked before they can be merged into the main branch.
+- Build and deployment jobs run when changes are pushed to main.
+
+This process helps maintain code quality and prevent errors.
