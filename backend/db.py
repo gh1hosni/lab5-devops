@@ -37,6 +37,11 @@ def init_db(delay=2, max_delay=15):
                     "title TEXT NOT NULL, "
                     "done BOOLEAN NOT NULL DEFAULT FALSE)"
                 )
+                # Schema migration that keeps existing rows (data lives on the PVC).
+                conn.execute(
+                    "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS "
+                    "priority TEXT NOT NULL DEFAULT 'medium'"
+                )
             initialized = True
             return True
         except psycopg.OperationalError as e:
@@ -56,23 +61,36 @@ def db_ok():
         return False
 
 
+COLUMNS = "id, title, done, priority"
+
+
 def list_tasks():
     with get_conn() as conn:
-        return conn.execute("SELECT id, title, done FROM tasks ORDER BY id").fetchall()
+        return conn.execute(f"SELECT {COLUMNS} FROM tasks ORDER BY id").fetchall()
 
 
-def add_task(title):
+def add_task(title, priority="medium"):
     with get_conn() as conn:
         return conn.execute(
-            "INSERT INTO tasks (title) VALUES (%s) RETURNING id, title, done", (title,)
+            f"INSERT INTO tasks (title, priority) VALUES (%s, %s) RETURNING {COLUMNS}",
+            (title, priority),
         ).fetchone()
 
 
 def toggle_task(task_id):
     with get_conn() as conn:
         return conn.execute(
-            "UPDATE tasks SET done = NOT done WHERE id = %s RETURNING id, title, done",
+            f"UPDATE tasks SET done = NOT done WHERE id = %s RETURNING {COLUMNS}",
             (task_id,),
+        ).fetchone()
+
+
+def update_task(task_id, title=None, priority=None):
+    with get_conn() as conn:
+        return conn.execute(
+            "UPDATE tasks SET title = COALESCE(%s, title), priority = COALESCE(%s, priority) "
+            f"WHERE id = %s RETURNING {COLUMNS}",
+            (title, priority, task_id),
         ).fetchone()
 
 
@@ -80,3 +98,8 @@ def delete_task(task_id):
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM tasks WHERE id = %s", (task_id,))
         return cur.rowcount > 0
+
+
+def clear_completed():
+    with get_conn() as conn:
+        return conn.execute("DELETE FROM tasks WHERE done").rowcount

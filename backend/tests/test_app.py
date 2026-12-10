@@ -35,7 +35,7 @@ def test_list_tasks(client, monkeypatch):
 
 
 def test_add_task(client, monkeypatch):
-    monkeypatch.setattr(db, "add_task", lambda t: {"id": 2, "title": t, "done": False})
+    monkeypatch.setattr(db, "add_task", lambda t, p="medium": {"id": 2, "title": t, "done": False, "priority": p})
     r = client.post("/api/tasks", json={"title": "  buy milk "})
     assert r.status_code == 201
     assert r.get_json()["title"] == "buy milk"
@@ -71,3 +71,35 @@ def test_live_does_not_touch_db(client, monkeypatch):
     monkeypatch.setattr(db, "db_ok", boom)
     r = client.get("/api/live")
     assert r.status_code == 200
+
+
+def test_add_task_with_priority(client, monkeypatch):
+    monkeypatch.setattr(db, "add_task", lambda t, p="medium": {"id": 3, "title": t, "done": False, "priority": p})
+    r = client.post("/api/tasks", json={"title": "x", "priority": "high"})
+    assert r.status_code == 201
+    assert r.get_json()["priority"] == "high"
+
+
+def test_add_task_invalid_priority(client):
+    assert client.post("/api/tasks", json={"title": "x", "priority": "urgent"}).status_code == 400
+
+
+def test_update_task(client, monkeypatch):
+    monkeypatch.setattr(db, "update_task", lambda i, t, p: {"id": i, "title": t, "done": False, "priority": "low"})
+    r = client.put("/api/tasks/1", json={"title": " new "})
+    assert r.status_code == 200
+    assert r.get_json()["title"] == "new"
+
+
+def test_update_task_empty_title(client):
+    assert client.put("/api/tasks/1", json={"title": " "}).status_code == 400
+
+
+def test_update_not_found(client, monkeypatch):
+    monkeypatch.setattr(db, "update_task", lambda i, t, p: None)
+    assert client.put("/api/tasks/9", json={"title": "a"}).status_code == 404
+
+
+def test_clear_completed(client, monkeypatch):
+    monkeypatch.setattr(db, "clear_completed", lambda: 2)
+    assert client.delete("/api/tasks/completed").get_json() == {"deleted": 2}

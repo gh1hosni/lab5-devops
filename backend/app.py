@@ -5,7 +5,8 @@ from flask import Flask, jsonify, request
 
 import db
 
-VERSION = os.getenv("APP_VERSION", "v7")
+VERSION = os.getenv("APP_VERSION", "v8")
+PRIORITIES = ("low", "medium", "high")
 
 
 def create_app():
@@ -33,7 +34,30 @@ def create_app():
         title = (data.get("title") or "").strip()
         if not title:
             return jsonify(error="title is required"), 400
-        return jsonify(db.add_task(title)), 201
+        priority = data.get("priority", "medium")
+        if priority not in PRIORITIES:
+            return jsonify(error="invalid priority"), 400
+        return jsonify(db.add_task(title, priority)), 201
+
+    @app.put("/api/tasks/<int:task_id>")
+    def update_task(task_id):
+        data = request.get_json(silent=True) or {}
+        title = data.get("title")
+        priority = data.get("priority")
+        if title is not None:
+            title = title.strip()
+            if not title:
+                return jsonify(error="title is required"), 400
+        if priority is not None and priority not in PRIORITIES:
+            return jsonify(error="invalid priority"), 400
+        task = db.update_task(task_id, title, priority)
+        if task is None:
+            return jsonify(error="not found"), 404
+        return jsonify(task)
+
+    @app.delete("/api/tasks/completed")
+    def clear_completed():
+        return jsonify(deleted=db.clear_completed())
 
     @app.patch("/api/tasks/<int:task_id>")
     def toggle_task(task_id):
