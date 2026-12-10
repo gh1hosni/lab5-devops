@@ -24,26 +24,33 @@ export default function App() {
   const toggle = async (id) => { await fetch(`/api/tasks/${id}`, { method: "PATCH" }); load(); };
   const remove = async (id) => { await fetch(`/api/tasks/${id}`, { method: "DELETE" }); load(); };
 
+  const doneCount = tasks.filter((t) => t.done).length;
+  const percent = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
+
   return (
-    <main style={{ maxWidth: 480, margin: "2rem auto", fontFamily: "sans-serif" }}>
-      <h1>Task list</h1>
-      <form onSubmit={add}>
+    <main className="card">
+      <header className="header">
+        <h1>Task list</h1>
+        <p>{doneCount} of {tasks.length} done</p>
+      </header>
+      <div className="progress"><div className="progress-bar" style={{ width: `${percent}%` }} /></div>
+      <form className="add-form" onSubmit={add}>
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New task" />
         <button type="submit">Add</button>
       </form>
-      <ul>
+      <ul className="task-list">
         {tasks.map((t) => (
-          <li key={t.id}>
-            <span
-              onClick={() => toggle(t.id)}
-              style={{ cursor: "pointer", textDecoration: t.done ? "line-through" : "none" }}
-            >
-              {t.title}
-            </span>{" "}
-            <button onClick={() => remove(t.id)}>Delete</button>
+          <li key={t.id} className={`task${t.done ? " done" : ""}`}>
+            <button className="check" onClick={() => toggle(t.id)} aria-label="Toggle done">
+              {t.done ? "✓" : ""}
+            </button>
+            <span className="title" onClick={() => toggle(t.id)}>{t.title}</span>
+            <button className="delete" onClick={() => remove(t.id)} aria-label="Delete">✕</button>
           </li>
         ))}
       </ul>
+      {tasks.length === 0 && <p className="empty">No tasks yet. Add one above.</p>}
+      <footer className="footer">Lab 5 · React + Flask + PostgreSQL on Kubernetes</footer>
     </main>
   );
 }
